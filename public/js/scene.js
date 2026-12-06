@@ -705,9 +705,9 @@ export function mountScene(canvas) {
       pos.y = damp(pos.y, HOME.y, 6, dt);
       pos.z = damp(pos.z, HOME.z, 6, dt);
     } else if (mode === 'attitude') {
-      rot.pitch = damp(rot.pitch, -s.p * sensitivity * authority, k, dt);
+      rot.pitch = damp(rot.pitch, -s.p * sensitivity * authority * 1.4, k, dt);
       rot.yaw = damp(rot.yaw, s.y * sensitivity * authority, k, dt);
-      rot.roll = damp(rot.roll, -s.r * sensitivity * authority, k, dt);
+      rot.roll = damp(rot.roll, -s.r * sensitivity * authority * 1.5, k, dt);
       vel.multiplyScalar(Math.exp(-3 * dt));
       pos.x = damp(pos.x, HOME.x, 3.2, dt);
       pos.y = damp(pos.y, HOME.y, 3.2, dt);

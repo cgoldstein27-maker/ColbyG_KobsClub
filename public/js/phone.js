@@ -1,12 +1,5 @@
 import { isHosted, joinHostedRoom } from './channel.js';
-import {
-  OneEuro,
-  compensateAxes,
-  deviceQuaternion,
-  relativeDegrees,
-  screenAngle,
-  unwrap,
-} from './orient.js';
+import { OneEuro, compensateAxes, screenAngle } from './orient.js';
 
 const params = new URLSearchParams(location.search);
 const els = {
@@ -45,13 +38,12 @@ let streaming = false;
 let simMode = params.get('sim') === '1';
 let sawSensor = false;
 let latestEvent = null;
-let latestRate = null;
-let latestQ = null;
-let refQ = null;
-let refFallback = null;
-let yawUnwrap = null;
-let integratedYaw = 0;
-let lastRateTime = null;
+let gravity = null;
+let refAxes = null;
+let yawHold = 0;
+let lastYawTime = null;
+let computerOn = false;
+let sensorsAttached = false;
 let sensorTimer = 0;
 let lastSend = 0;
 let drag = null;
@@ -68,19 +60,40 @@ els.connect.addEventListener('click', () => begin());
 els.calibrate.addEventListener('click', () => calibrate(true));
 els.stop.addEventListener('click', () => stopSensors());
 
-window.addEventListener('deviceorientation', (event) => {
+function onOrientation(event) {
   if (!streaming) return;
   if (!Number.isFinite(event.beta) && !Number.isFinite(event.gamma)) return;
+  latestEvent = event;
   sawSensor = true;
   simMode = false;
   els.sim.hidden = true;
-  latestEvent = event;
-});
+}
 
-window.addEventListener('devicemotion', (event) => {
-  if (!streaming || !event.rotationRate) return;
-  latestRate = event.rotationRate;
-});
+function onMotion(event) {
+  if (!streaming) return;
+  const acc = event.accelerationIncludingGravity;
+  if (acc && Number.isFinite(acc.x) && Number.isFinite(acc.y) && Number.isFinite(acc.z)) {
+    gravity = { x: acc.x, y: acc.y, z: acc.z };
+    sawSensor = true;
+    simMode = false;
+    els.sim.hidden = true;
+  }
+  const rate = event.rotationRate;
+  if (rate && Number.isFinite(rate.alpha)) {
+    const now = performance.now();
+    const dt = lastYawTime == null ? 0 : Math.min(0.08, (now - lastYawTime) / 1000);
+    lastYawTime = now;
+    yawHold += rate.alpha * dt;
+  }
+}
+
+function attachSensors() {
+  if (sensorsAttached) return;
+  sensorsAttached = true;
+  window.addEventListener('deviceorientation', onOrientation, true);
+  window.addEventListener('deviceorientationabsolute', onOrientation, true);
+  window.addEventListener('devicemotion', onMotion, true);
+}
 
 window.addEventListener('keydown', (event) => keys.add(event.code));
 window.addEventListener('keyup', (event) => keys.delete(event.code));
@@ -129,12 +142,12 @@ async function begin() {
     /* optional */
   }
 
+  attachSensors();
   streaming = true;
   sawSensor = false;
-  refQ = null;
-  refFallback = null;
-  yawUnwrap = null;
-  integratedYaw = 0;
+  refAxes = null;
+  yawHold = 0;
+  lastYawTime = null;
   filters.pitch.reset();
   filters.roll.reset();
   filters.yaw.reset();
@@ -146,13 +159,19 @@ async function begin() {
   setStatus('ready', 'Arming');
   send({ type: 'sensors', active: true });
   clearTimeout(sensorTimer);
+  const mobile = /iPhone|iPad|Android|Mobile/i.test(navigator.userAgent) || navigator.maxTouchPoints > 1;
   sensorTimer = window.setTimeout(() => {
-    if (!sawSensor) {
-      simMode = true;
+    if (sawSensor) return;
+    if (mobile) {
       els.sim.hidden = false;
-      setStatus('live', simMode ? 'Manual' : 'Live');
+      els.sim.textContent = 'This phone is not sending motion yet. Allow motion access, then tap Stop and Connect again.';
+      setStatus('ready', 'No sensor');
+      return;
     }
-  }, 1500);
+    simMode = true;
+    els.sim.hidden = false;
+    setStatus('live', 'Manual');
+  }, 2000);
 }
 
 function stopSensors() {
@@ -168,16 +187,14 @@ function stopSensors() {
 }
 
 function calibrate(fromUser) {
-  if (simMode) {
+  if (simMode && !sawSensor) {
     sim.pitch = 0;
     sim.roll = 0;
     sim.yaw = 0;
-  } else if (latestQ) {
-    refQ = { ...latestQ };
-  } else if (latestEvent && Number.isFinite(latestEvent.beta)) {
-    refFallback = fallbackSample(performance.now());
   }
-  yawUnwrap = null;
+  refAxes = null;
+  yawHold = 0;
+  lastYawTime = null;
   filters.pitch.reset();
   filters.roll.reset();
   filters.yaw.reset();
@@ -203,7 +220,8 @@ function frame(now) {
   const sample = streaming ? readSample(now) : null;
   if (sample) {
     paint(sample);
-    if (sawSensor || simMode) setStatus('live', simMode && !sawSensor ? 'Manual' : 'Live');
+    if (isHosted() && !computerOn) setStatus('ready', 'No computer');
+    else if (sawSensor || simMode) setStatus('live', simMode && !sawSensor ? 'Manual' : 'Live');
     if (now - lastSend > 33) {
       lastSend = now;
       send({
@@ -220,6 +238,55 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 
+function gravityAxes(acc) {
+  let x = acc.x;
+  let y = acc.y;
+  let z = acc.z;
+  const angle = ((screenAngle() % 360) + 360) % 360;
+  if (angle === 90) {
+    const swap = x;
+    x = y;
+    y = -swap;
+  } else if (angle === 270) {
+    const swap = x;
+    x = -y;
+    y = swap;
+  } else if (angle === 180) {
+    x = -x;
+    y = -y;
+  }
+  return {
+    pitch: Math.atan2(-z, -y) * (180 / Math.PI),
+    roll: Math.atan2(x, Math.hypot(y, z)) * (180 / Math.PI),
+  };
+}
+
+function readAxes() {
+  if (gravity) {
+    const axes = gravityAxes(gravity);
+    return {
+      pitch: axes.pitch,
+      roll: axes.roll,
+      yaw: yawHold,
+      alpha: latestEvent ? latestEvent.alpha : null,
+      beta: latestEvent ? latestEvent.beta : null,
+      gamma: latestEvent ? latestEvent.gamma : null,
+    };
+  }
+  if (latestEvent && (Number.isFinite(latestEvent.beta) || Number.isFinite(latestEvent.gamma))) {
+    const axes = compensateAxes(latestEvent.beta || 0, latestEvent.gamma || 0, screenAngle());
+    return {
+      pitch: axes.pitch,
+      roll: axes.roll,
+      yaw: yawHold,
+      alpha: latestEvent.alpha,
+      beta: latestEvent.beta,
+      gamma: latestEvent.gamma,
+    };
+  }
+  return null;
+}
+
 function readSample(now) {
   if (simMode && !sawSensor) {
     return {
@@ -231,48 +298,20 @@ function readSample(now) {
       gamma: sim.roll,
     };
   }
-  if (!latestEvent) return null;
-
-  let raw;
-  if (Number.isFinite(latestEvent.alpha) && Number.isFinite(latestEvent.beta) && Number.isFinite(latestEvent.gamma)) {
-    latestQ = deviceQuaternion(latestEvent.alpha, latestEvent.beta, latestEvent.gamma, screenAngle());
-    if (!refQ) {
-      refQ = { ...latestQ };
-      return { pitch: 0, roll: 0, yaw: 0, alpha: latestEvent.alpha, beta: latestEvent.beta, gamma: latestEvent.gamma };
-    }
-    raw = relativeDegrees(latestQ, refQ);
-  } else if (Number.isFinite(latestEvent.beta) || Number.isFinite(latestEvent.gamma)) {
-    const fb = fallbackSample(now);
-    if (!refFallback) {
-      refFallback = fb;
-      return { pitch: 0, roll: 0, yaw: 0, alpha: latestEvent.alpha, beta: latestEvent.beta, gamma: latestEvent.gamma };
-    }
-    raw = {
-      pitch: fb.pitch - refFallback.pitch,
-      roll: fb.roll - refFallback.roll,
-      yaw: fb.yaw - refFallback.yaw,
-    };
-  } else {
-    return null;
+  const axes = readAxes();
+  if (!axes) return null;
+  if (!refAxes) {
+    refAxes = { pitch: axes.pitch, roll: axes.roll, yaw: axes.yaw };
+    return { pitch: 0, roll: 0, yaw: 0, alpha: axes.alpha, beta: axes.beta, gamma: axes.gamma };
   }
-
-  yawUnwrap = unwrap(yawUnwrap, raw.yaw);
   return {
-    pitch: filters.pitch.filter(raw.pitch, now),
-    roll: filters.roll.filter(raw.roll, now),
-    yaw: filters.yaw.filter(yawUnwrap, now),
-    alpha: latestEvent.alpha,
-    beta: latestEvent.beta,
-    gamma: latestEvent.gamma,
+    pitch: filters.pitch.filter(refAxes.pitch - axes.pitch, now),
+    roll: filters.roll.filter(axes.roll - refAxes.roll, now),
+    yaw: filters.yaw.filter(axes.yaw - refAxes.yaw, now),
+    alpha: axes.alpha,
+    beta: axes.beta,
+    gamma: axes.gamma,
   };
-}
-
-function fallbackSample(now) {
-  const dt = lastRateTime == null ? 0 : Math.min(0.1, (now - lastRateTime) / 1000);
-  lastRateTime = now;
-  if (latestRate && Number.isFinite(latestRate.alpha)) integratedYaw += latestRate.alpha * dt;
-  const axes = compensateAxes(latestEvent.beta || 0, latestEvent.gamma || 0, screenAngle());
-  return { pitch: axes.pitch, roll: axes.roll, yaw: integratedYaw };
 }
 
 function paint(sample) {
@@ -302,10 +341,14 @@ async function connectHosted(room) {
   try {
     const link = await joinHostedRoom(room);
     outbound = (msg) => link.send(msg);
+    link.onPeer(({ online }) => {
+      computerOn = online;
+      if (!streaming) setStatus(online ? 'live' : 'ready', online ? 'Computer on' : 'Waiting');
+    });
     link.onMessage((msg) => {
       if (msg.type === 'rezero' && streaming) calibrate(true);
     });
-    setStatus('ready', 'Ready');
+    setStatus(computerOn ? 'live' : 'ready', computerOn ? 'Computer on' : 'Waiting');
   } catch {
     els.note.textContent = 'Could not reach the computer page. Refresh both devices and use the link from the dashboard.';
     setStatus('offline', 'Offline');
