@@ -1154,31 +1154,26 @@ export function mountScene(canvas) {
       pos.y = damp(pos.y, HOME.y, 3.2, dt);
       pos.z = damp(pos.z, HOME.z, 3.2, dt);
     } else if (mode === 'freefly') {
-      if (!attitudeLive) {
-        euler.set(
-          THREE.MathUtils.degToRad(rot.pitch),
-          THREE.MathUtils.degToRad(rot.yaw),
-          THREE.MathUtils.degToRad(rot.roll),
-          'YXZ'
-        );
-        attitude.setFromEuler(euler);
-        attitudeLive = true;
-      }
-      const pitch = THREE.MathUtils.clamp(s.p / 28, -1, 1) * sensitivity * authority;
-      const roll = THREE.MathUtils.clamp(s.r / 28, -1, 1) * sensitivity * authority;
-      const yaw = THREE.MathUtils.clamp(s.y / 36, -1, 1) * sensitivity * authority;
-      spinEuler.set(-pitch * 1.25 * dt, (yaw * 0.75 + roll * 0.9) * dt, -roll * 1.55 * dt, 'YXZ');
-      spin.setFromEuler(spinEuler);
-      attitude.multiply(spin).normalize();
+      const targetPitch = THREE.MathUtils.clamp(-s.p * sensitivity, -68, 68) * authority;
+      const targetRoll = THREE.MathUtils.clamp(-s.r * sensitivity, -68, 68) * authority;
+      const yawStick = THREE.MathUtils.clamp(s.y / 40, -1, 1) * sensitivity * authority;
+      rot.pitch = damp(rot.pitch, targetPitch, k, dt);
+      rot.roll = damp(rot.roll, targetRoll, k, dt);
+      const bank = THREE.MathUtils.clamp(rot.roll / 68, -1, 1);
+      rot.yaw += (-bank * 75 + yawStick * 30) * dt;
+      euler.set(
+        THREE.MathUtils.degToRad(rot.pitch),
+        THREE.MathUtils.degToRad(rot.yaw),
+        THREE.MathUtils.degToRad(rot.roll),
+        'YXZ'
+      );
+      attitude.setFromEuler(euler);
+      attitudeLive = true;
       const speed = THREE.MathUtils.clamp(throttle, 0, 1) * 22 * authority;
       forward.set(0, 0, 1).applyQuaternion(attitude);
       desiredVel.copy(forward).multiplyScalar(speed);
-      vel.lerp(desiredVel, 1 - Math.exp(-2.2 * dt));
+      vel.lerp(desiredVel, 1 - Math.exp(-3.4 * dt));
       pos.addScaledVector(vel, dt);
-      spinEuler.setFromQuaternion(attitude, 'YXZ');
-      rot.pitch = THREE.MathUtils.radToDeg(spinEuler.x);
-      rot.yaw = THREE.MathUtils.radToDeg(spinEuler.y);
-      rot.roll = THREE.MathUtils.radToDeg(spinEuler.z);
     } else if (mode === 'pilot') {
       const pitch = THREE.MathUtils.clamp(s.p / 32, -1, 1) * sensitivity * authority;
       const roll = THREE.MathUtils.clamp(s.r / 32, -1, 1) * sensitivity * authority;
