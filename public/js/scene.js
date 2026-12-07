@@ -364,6 +364,428 @@ function makeAurora() {
   return root;
 }
 
+function paintTexture(size, draw) {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = size;
+  draw(canvas.getContext('2d'), size);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+  return tex;
+}
+
+function stripeTexture(colors) {
+  return paintTexture(256, (g, s) => {
+    const row = s / colors.length;
+    colors.forEach((color, i) => {
+      g.fillStyle = color;
+      g.fillRect(0, Math.floor(i * row), s, Math.ceil(row) + 1);
+    });
+    g.globalAlpha = 0.18;
+    for (let n = 0; n < 24; n += 1) {
+      g.fillStyle = n % 2 ? '#ffffff' : '#1a120c';
+      const y = Math.random() * s;
+      g.fillRect(Math.random() * s, y, 40 + Math.random() * 120, 1 + Math.random() * 3);
+    }
+  });
+}
+
+function oceanTexture() {
+  return paintTexture(512, (g, s) => {
+    g.fillStyle = '#12325c';
+    g.fillRect(0, 0, s, s);
+    const blobs = [
+      ['#1c6e86', 9, 70],
+      ['#237a5a', 7, 48],
+      ['#d7fff1', 2, 18],
+    ];
+    blobs.forEach(([color, count, radius]) => {
+      g.fillStyle = color;
+      for (let i = 0; i < count; i += 1) {
+        g.beginPath();
+        g.ellipse(
+          Math.random() * s,
+          s * 0.2 + Math.random() * s * 0.6,
+          radius * (0.6 + Math.random()),
+          radius * (0.35 + Math.random() * 0.4),
+          Math.random() * Math.PI,
+          0,
+          Math.PI * 2
+        );
+        g.fill();
+      }
+    });
+    g.fillStyle = '#e7fbff';
+    g.fillRect(0, 0, s, 26);
+    g.fillRect(0, s - 26, s, 26);
+  });
+}
+
+function cityTexture() {
+  return paintTexture(512, (g, s) => {
+    g.fillStyle = '#090c12';
+    g.fillRect(0, 0, s, s);
+    for (let i = 0; i < 900; i += 1) {
+      const x = Math.random() * s;
+      const y = s * 0.16 + Math.random() * s * 0.68;
+      const bright = Math.random() > 0.82;
+      g.globalAlpha = 0.45 + Math.random() * 0.55;
+      g.fillStyle = bright ? '#fff1c2' : '#ffb15a';
+      const w = bright ? 2 : 1;
+      g.fillRect(x, y, w, w);
+    }
+    g.globalAlpha = 1;
+  });
+}
+
+function rustTexture() {
+  return paintTexture(512, (g, s) => {
+    g.fillStyle = '#8a3d22';
+    g.fillRect(0, 0, s, s);
+    for (let i = 0; i < 16; i += 1) {
+      g.fillStyle = i % 2 ? '#c4683a' : '#5c2414';
+      g.beginPath();
+      g.ellipse(Math.random() * s, Math.random() * s, 30 + Math.random() * 80, 16 + Math.random() * 36, Math.random() * 2, 0, Math.PI * 2);
+      g.fill();
+    }
+  });
+}
+
+function iceTexture() {
+  return paintTexture(512, (g, s) => {
+    g.fillStyle = '#d5e6f2';
+    g.fillRect(0, 0, s, s);
+    g.strokeStyle = 'rgba(90, 140, 170, 0.45)';
+    g.lineWidth = 2;
+    for (let i = 0; i < 18; i += 1) {
+      g.beginPath();
+      g.moveTo(Math.random() * s, Math.random() * s);
+      g.lineTo(Math.random() * s, Math.random() * s);
+      g.stroke();
+    }
+    g.fillStyle = '#f7fbff';
+    g.fillRect(0, 0, s, 34);
+    g.fillRect(0, s - 34, s, 34);
+  });
+}
+
+function craterTexture() {
+  return paintTexture(512, (g, s) => {
+    g.fillStyle = '#9aa3b0';
+    g.fillRect(0, 0, s, s);
+    for (let i = 0; i < 46; i += 1) {
+      const x = Math.random() * s;
+      const y = Math.random() * s;
+      const r = 3 + Math.random() * 14;
+      g.fillStyle = 'rgba(62, 68, 78, 0.55)';
+      g.beginPath();
+      g.arc(x, y, r, 0, Math.PI * 2);
+      g.fill();
+      g.strokeStyle = 'rgba(214, 220, 228, 0.45)';
+      g.lineWidth = 1.5;
+      g.beginPath();
+      g.arc(x, y, r, 0, Math.PI * 2);
+      g.stroke();
+    }
+  });
+}
+
+function ringTexture(rgba) {
+  return paintTexture(128, (g, s) => {
+    for (let y = 0; y < s; y += 1) {
+      const band = 0.15 + 0.85 * Math.abs(Math.sin(y * 0.45));
+      g.fillStyle = rgba.replace('ALPHA', band.toFixed(3));
+      g.fillRect(0, y, s, 1);
+    }
+  });
+}
+
+function makeGlow(map, color, size, opacity) {
+  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({
+    map,
+    color,
+    transparent: true,
+    opacity,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  }));
+  sprite.scale.set(size, size, 1);
+  return sprite;
+}
+
+function makeSpaceField() {
+  const space = new THREE.Group();
+  space.visible = false;
+  const spaceSpan = 86;
+  const spaceCount = 1500;
+  const spacePositions = new Float32Array(spaceCount * 3);
+  const spaceColors = new Float32Array(spaceCount * 3);
+  for (let i = 0; i < spaceCount; i += 1) {
+    const band = i % 5 === 0;
+    spacePositions[i * 3] = (Math.random() * 2 - 1) * spaceSpan;
+    spacePositions[i * 3 + 1] = (Math.random() * 2 - 1) * spaceSpan * (band ? 0.16 : 1);
+    spacePositions[i * 3 + 2] = (Math.random() * 2 - 1) * spaceSpan;
+    const tint = Math.random();
+    if (tint > 0.94) {
+      spaceColors[i * 3] = 1;
+      spaceColors[i * 3 + 1] = 0.78;
+      spaceColors[i * 3 + 2] = 0.48;
+    } else if (tint > 0.88) {
+      spaceColors[i * 3] = 0.55;
+      spaceColors[i * 3 + 1] = 0.74;
+      spaceColors[i * 3 + 2] = 1;
+    } else if (tint > 0.84) {
+      spaceColors[i * 3] = 1;
+      spaceColors[i * 3 + 1] = 0.55;
+      spaceColors[i * 3 + 2] = 0.75;
+    } else {
+      spaceColors[i * 3] = 0.9;
+      spaceColors[i * 3 + 1] = 0.96;
+      spaceColors[i * 3 + 2] = 0.98;
+    }
+  }
+  const spaceGeo = new THREE.BufferGeometry();
+  spaceGeo.setAttribute('position', new THREE.BufferAttribute(spacePositions, 3));
+  spaceGeo.setAttribute('color', new THREE.BufferAttribute(spaceColors, 3));
+  const glowMap = spriteTexture();
+  space.add(new THREE.Points(
+    spaceGeo,
+    new THREE.PointsMaterial({
+      map: glowMap,
+      size: 0.55,
+      vertexColors: true,
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      opacity: 0.95,
+    })
+  ));
+
+  const spaceBodies = [];
+  const place = (object, x, y, z, clearance) => {
+    object.position.set(x, y, z);
+    object.userData.clearance = clearance;
+    space.add(object);
+    spaceBodies.push(object);
+    return object;
+  };
+
+  const sun = new THREE.Group();
+  const sunMesh = new THREE.Mesh(
+    new THREE.SphereGeometry(4.4, 32, 24),
+    new THREE.MeshBasicMaterial({ color: 0xfff3c9 })
+  );
+  sun.add(sunMesh);
+  sun.add(makeGlow(glowMap, 0xffb15a, 18, 0.75));
+  sun.add(makeGlow(glowMap, 0xfff8e4, 8, 0.9));
+  sun.add(new THREE.PointLight(0xffc27a, 2400, 170, 2));
+  sun.userData.spinner = sunMesh;
+  sun.userData.spin = 0.08;
+  place(sun, 46, 14, 30, 32);
+
+  const violet = new THREE.Group();
+  const violetMesh = new THREE.Mesh(
+    new THREE.SphereGeometry(2.3, 28, 20),
+    new THREE.MeshBasicMaterial({ color: 0xf2d4ff })
+  );
+  violet.add(violetMesh);
+  violet.add(makeGlow(glowMap, 0xc48bff, 14, 0.7));
+  violet.add(makeGlow(glowMap, 0xfff0ff, 6, 0.9));
+  violet.add(new THREE.PointLight(0xb48cff, 1400, 130, 2));
+  violet.userData.spinner = violetMesh;
+  violet.userData.spin = 0.12;
+  place(violet, -38, -18, -44, 24);
+
+  const giant = new THREE.Group();
+  const giantMesh = new THREE.Mesh(
+    new THREE.SphereGeometry(11, 40, 28),
+    new THREE.MeshStandardMaterial({
+      map: stripeTexture(['#e6b15a', '#f3e2b0', '#c4783a', '#f7f1df', '#a85a32', '#e8c98a']),
+      roughness: 0.82,
+      metalness: 0.04,
+    })
+  );
+  giant.add(giantMesh);
+  giant.add(new THREE.Mesh(
+    new THREE.SphereGeometry(11.7, 32, 24),
+    new THREE.MeshBasicMaterial({
+      color: 0xffc48a,
+      transparent: true,
+      opacity: 0.16,
+      side: THREE.BackSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    })
+  ));
+  const giantRing = new THREE.Mesh(
+    new THREE.RingGeometry(14.5, 20.5, 96),
+    new THREE.MeshBasicMaterial({
+      map: ringTexture('rgba(255, 226, 186, ALPHA)'),
+      color: 0xffe2c2,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.85,
+      depthWrite: false,
+    })
+  );
+  giantRing.rotation.x = Math.PI / 2.35;
+  giantRing.rotation.z = 0.4;
+  giant.add(giantRing);
+  const giantMoon = new THREE.Mesh(
+    new THREE.SphereGeometry(1.7, 20, 16),
+    new THREE.MeshStandardMaterial({ color: 0xc9c2b4, roughness: 0.9 })
+  );
+  giant.add(giantMoon);
+  giant.userData.spinner = giantMesh;
+  giant.userData.spin = 0.18;
+  giant.userData.moon = giantMoon;
+  giant.userData.orbit = 0.6;
+  giant.userData.orbitSpeed = 0.28;
+  giant.userData.orbitRadius = 24;
+  place(giant, 8, 4, 58, 26);
+
+  const ocean = new THREE.Group();
+  const oceanMesh = new THREE.Mesh(
+    new THREE.SphereGeometry(6.4, 36, 26),
+    new THREE.MeshStandardMaterial({
+      map: oceanTexture(),
+      roughness: 0.38,
+      metalness: 0.18,
+      emissive: 0x0c3a44,
+      emissiveIntensity: 0.25,
+    })
+  );
+  ocean.add(oceanMesh);
+  ocean.add(new THREE.Mesh(
+    new THREE.SphereGeometry(6.85, 28, 20),
+    new THREE.MeshBasicMaterial({
+      color: 0x7ee7ff,
+      transparent: true,
+      opacity: 0.2,
+      side: THREE.BackSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    })
+  ));
+  const oceanMoon = new THREE.Mesh(
+    new THREE.SphereGeometry(1.15, 18, 14),
+    new THREE.MeshStandardMaterial({ map: craterTexture(), roughness: 1, color: 0xd5d8e0 })
+  );
+  ocean.add(oceanMoon);
+  ocean.userData.spinner = oceanMesh;
+  ocean.userData.spin = 0.22;
+  ocean.userData.moon = oceanMoon;
+  ocean.userData.orbit = 2.2;
+  ocean.userData.orbitSpeed = 0.45;
+  ocean.userData.orbitRadius = 11;
+  place(ocean, -34, -8, 36, 18);
+
+  const night = new THREE.Group();
+  const nightMesh = new THREE.Mesh(
+    new THREE.SphereGeometry(5.4, 36, 26),
+    new THREE.MeshStandardMaterial({
+      color: 0x141820,
+      emissive: 0xffd7a0,
+      emissiveMap: cityTexture(),
+      emissiveIntensity: 1.35,
+      roughness: 1,
+      metalness: 0,
+    })
+  );
+  night.add(nightMesh);
+  night.add(new THREE.Mesh(
+    new THREE.SphereGeometry(5.75, 28, 20),
+    new THREE.MeshBasicMaterial({
+      color: 0x8eb7ff,
+      transparent: true,
+      opacity: 0.14,
+      side: THREE.BackSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    })
+  ));
+  night.userData.spinner = nightMesh;
+  night.userData.spin = 0.16;
+  place(night, -18, 18, 64, 16);
+
+  const rust = new THREE.Mesh(
+    new THREE.SphereGeometry(4.6, 32, 24),
+    new THREE.MeshStandardMaterial({
+      map: rustTexture(),
+      roughness: 0.9,
+      metalness: 0.05,
+    })
+  );
+  rust.userData.spinner = rust;
+  rust.userData.spin = 0.1;
+  place(rust, 22, -26, 18, 14);
+
+  const ice = new THREE.Group();
+  const iceMesh = new THREE.Mesh(
+    new THREE.SphereGeometry(3.8, 32, 22),
+    new THREE.MeshStandardMaterial({
+      map: iceTexture(),
+      roughness: 0.42,
+      metalness: 0.08,
+      emissive: 0x9fd0e6,
+      emissiveIntensity: 0.12,
+    })
+  );
+  ice.add(iceMesh);
+  const iceRing = new THREE.Mesh(
+    new THREE.RingGeometry(5.2, 7.4, 80),
+    new THREE.MeshBasicMaterial({
+      map: ringTexture('rgba(214, 236, 255, ALPHA)'),
+      color: 0xe7f6ff,
+      side: THREE.DoubleSide,
+      transparent: true,
+      depthWrite: false,
+    })
+  );
+  iceRing.rotation.x = Math.PI / 2.8;
+  ice.add(iceRing);
+  ice.userData.spinner = iceMesh;
+  ice.userData.spin = 0.24;
+  place(ice, -52, 12, -16, 14);
+
+  const ash = new THREE.Mesh(
+    new THREE.SphereGeometry(2.5, 28, 20),
+    new THREE.MeshStandardMaterial({
+      map: craterTexture(),
+      color: 0xc5cad3,
+      roughness: 1,
+    })
+  );
+  ash.userData.spinner = ash;
+  ash.userData.spin = 0.14;
+  place(ash, 14, -12, 44, 10);
+
+  [
+    [0x3ee0c5, 32, 0.2, 20, 30, -40],
+    [0xff6fa8, 28, 0.16, -48, -6, 24],
+    [0x7ea2ff, 36, 0.18, 10, -36, -28],
+    [0xe6b15a, 26, 0.18, -16, 34, 18],
+    [0xc9a0ff, 30, 0.16, 40, 8, -36],
+  ].forEach(([color, size, opacity, x, y, z]) => {
+    place(makeGlow(glowMap, color, size, opacity), x, y, z, size * 0.7 + 16);
+  });
+
+  for (let i = 0; i < 14; i += 1) {
+    const angle = (i / 14) * Math.PI * 2;
+    const dist = 30 + (i % 4) * 12;
+    const color = [0xfff4d2, 0xb9d6ff, 0xffb7d8, 0xffe0a8][i % 4];
+    place(
+      makeGlow(glowMap, color, 2.2 + (i % 3), 0.85),
+      Math.cos(angle) * dist,
+      ((i % 5) - 2) * 8,
+      Math.sin(angle) * dist,
+      8
+    );
+  }
+
+  return { space, spacePositions, spaceSpan, spaceBodies };
+}
+
 function makeEnvironment(scene) {
   const floor = new THREE.Mesh(
     new THREE.CircleGeometry(34, 72),
@@ -427,63 +849,8 @@ function makeEnvironment(scene) {
   horizon.position.y = 0.03;
   scene.add(horizon);
 
-  const space = new THREE.Group();
-  space.visible = false;
-  const spaceSpan = 78;
-  const spaceCount = 840;
-  const spacePositions = new Float32Array(spaceCount * 3);
-  const spaceColors = new Float32Array(spaceCount * 3);
-  for (let i = 0; i < spaceCount; i += 1) {
-    spacePositions[i * 3] = (Math.random() * 2 - 1) * spaceSpan;
-    spacePositions[i * 3 + 1] = (Math.random() * 2 - 1) * spaceSpan;
-    spacePositions[i * 3 + 2] = (Math.random() * 2 - 1) * spaceSpan;
-    const tint = Math.random();
-    if (tint > 0.93) {
-      spaceColors[i * 3] = 1;
-      spaceColors[i * 3 + 1] = 0.74;
-      spaceColors[i * 3 + 2] = 0.42;
-    } else if (tint > 0.86) {
-      spaceColors[i * 3] = 0.52;
-      spaceColors[i * 3 + 1] = 0.72;
-      spaceColors[i * 3 + 2] = 1;
-    } else {
-      spaceColors[i * 3] = 0.86;
-      spaceColors[i * 3 + 1] = 0.97;
-      spaceColors[i * 3 + 2] = 0.95;
-    }
-  }
-  const spaceGeo = new THREE.BufferGeometry();
-  spaceGeo.setAttribute('position', new THREE.BufferAttribute(spacePositions, 3));
-  spaceGeo.setAttribute('color', new THREE.BufferAttribute(spaceColors, 3));
-  space.add(new THREE.Points(
-    spaceGeo,
-    new THREE.PointsMaterial({
-      map: spriteTexture(),
-      size: 0.7,
-      vertexColors: true,
-      transparent: true,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-      opacity: 0.95,
-    })
-  ));
-  const spaceBodies = [];
-  const bodyColors = [0x6aa8c8, 0xc47a4a, 0x8f7cff];
-  for (let i = 0; i < bodyColors.length; i += 1) {
-    const mesh = new THREE.Mesh(
-      new THREE.SphereGeometry(3.4 + i * 1.5, 28, 20),
-      new THREE.MeshStandardMaterial({
-        color: bodyColors[i],
-        emissive: bodyColors[i],
-        emissiveIntensity: 0.16,
-        roughness: 0.74,
-        metalness: 0.06,
-      })
-    );
-    mesh.position.set((i - 1) * 40, (i - 1) * 16, -34 - i * 16);
-    space.add(mesh);
-    spaceBodies.push(mesh);
-  }
+  const field = makeSpaceField();
+  const { space, spacePositions, spaceSpan, spaceBodies } = field;
   scene.add(space);
 
   const shell = new THREE.Mesh(
@@ -907,7 +1274,7 @@ export function mountScene(canvas) {
     env.shell.rotation.y = time * 0.03;
     env.shell.rotation.x = Math.sin(time * 0.08) * 0.08;
     env.stars.rotation.y = time * 0.008;
-    if (mode === 'freefly') wrapSpace();
+    if (mode === 'freefly') wrapSpace(dt);
     env.floaters.forEach((item) => {
       if (item.beam) {
         item.mesh.material.opacity = 0.04 + Math.sin(time * 0.8 + item.phase) * 0.03;
@@ -964,7 +1331,7 @@ export function mountScene(canvas) {
     return origin + delta;
   }
 
-  function wrapSpace() {
+  function wrapSpace(dt) {
     const span = env.spaceSpan;
     const arr = env.spacePositions;
     for (let i = 0; i < arr.length; i += 3) {
@@ -991,10 +1358,24 @@ export function mountScene(canvas) {
         wrapAxis(body.position.z, pos.z, span)
       );
       right.copy(body.position).sub(pos);
-      if (right.lengthSq() < 324) {
+      const scaled = Math.max(body.scale.x, body.scale.y) * 0.55;
+      const limit = Math.max(body.userData.clearance || 18, scaled);
+      if (right.lengthSq() < limit * limit) {
         if (right.lengthSq() < 1e-4) right.set(1, 0, 0);
-        right.setLength(28);
+        right.setLength(limit + 8);
         body.position.copy(pos).add(right);
+      }
+      const spin = body.userData.spin || 0;
+      if (spin && body.userData.spinner) body.userData.spinner.rotation.y += spin * dt;
+      if (body.userData.moon) {
+        body.userData.orbit = (body.userData.orbit || 0) + dt * (body.userData.orbitSpeed || 0.3);
+        const angle = body.userData.orbit;
+        const orbit = body.userData.orbitRadius || 8;
+        body.userData.moon.position.set(
+          Math.cos(angle) * orbit,
+          Math.sin(angle * 0.65) * orbit * 0.22,
+          Math.sin(angle) * orbit
+        );
       }
     });
   }
