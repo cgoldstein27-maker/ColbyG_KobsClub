@@ -1,5 +1,5 @@
-import { isHosted, joinHostedRoom } from './channel.js';
-import { OneEuro, compensateAxes, screenAngle } from './orient.js';
+import { isHosted, joinHostedRoom } from './channel.js?v=2';
+import { OneEuro, compensateAxes, screenAngle } from './orient.js?v=2';
 
 const params = new URLSearchParams(location.search);
 const els = {
@@ -113,20 +113,29 @@ els.bezel.addEventListener('pointercancel', () => { drag = null; });
 
 requestAnimationFrame(frame);
 
+function requestMotionPermission() {
+  const jobs = [];
+  if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
+    jobs.push(DeviceOrientationEvent.requestPermission());
+  }
+  if (typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function') {
+    jobs.push(DeviceMotionEvent.requestPermission());
+  }
+  if (!jobs.length) return Promise.resolve(true);
+  return Promise.allSettled(jobs).then((results) => (
+    results.some((result) => result.status === 'fulfilled' && result.value === 'granted')
+  ));
+}
+
 async function begin() {
   els.connect.disabled = true;
   els.note.textContent = '';
   try {
-    if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
-      const orientation = await DeviceOrientationEvent.requestPermission();
-      if (orientation !== 'granted') {
-        els.note.textContent = 'Motion access was denied. On iPhone, allow Motion & Orientation Access for Safari, then try again.';
-        els.connect.disabled = false;
-        return;
-      }
-    }
-    if (typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function') {
-      await DeviceMotionEvent.requestPermission().catch(() => {});
+    const granted = await requestMotionPermission();
+    if (!granted) {
+      els.note.textContent = 'Motion access was denied. On iPhone, allow Motion & Orientation Access for Safari, then try again.';
+      els.connect.disabled = false;
+      return;
     }
   } catch (error) {
     els.note.textContent = window.isSecureContext

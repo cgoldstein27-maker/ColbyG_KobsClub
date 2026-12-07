@@ -1,5 +1,5 @@
-import { hostedPhoneUrl, isHosted, joinHostedRoom, roomCode } from './channel.js';
-import { CRAFTS, mountScene } from './scene.js';
+import { hostedPhoneUrl, isHosted, joinHostedRoom, roomCode } from './channel.js?v=2';
+import { CRAFTS, mountScene } from './scene.js?v=2';
 
 const MODES = [
   { id: 'attitude', name: 'Attitude', copy: 'The craft matches the phone. Tilt rolls and pitches it. A twist yaws.' },

@@ -35,51 +35,62 @@ function mqttConnect(mqttMod) {
   return mqttMod.connect || mqttMod.default?.connect || mqttMod.default;
 }
 
-async function connectBroker(connect) {
-  let lastError = new Error('No live link');
-  for (const url of BROKERS) {
+function waitForConnect(client) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('timeout')), 6000);
+    client.once('connect', () => {
+      clearTimeout(timer);
+      resolve(client);
+    });
+    client.once('error', (err) => {
+      clearTimeout(timer);
+      reject(err);
+    });
+  });
+}
+
+async function connectBrokers(connect, fromId) {
+  const attempts = BROKERS.map((url, index) => {
     const client = connect(url, {
-      clientId: `lumen_${Math.random().toString(36).slice(2, 10)}`,
+      clientId: `${fromId}_${index}`,
       clean: true,
       connectTimeout: 6000,
       reconnectPeriod: 1500,
     });
-    try {
-      await new Promise((resolve, reject) => {
-        const timer = setTimeout(() => reject(new Error('timeout')), 6000);
-        client.once('connect', () => {
-          clearTimeout(timer);
-          resolve();
-        });
-        client.once('error', (err) => {
-          clearTimeout(timer);
-          reject(err);
-        });
-      });
-      return client;
-    } catch (err) {
-      lastError = err;
+    return waitForConnect(client).catch((err) => {
       try { client.end(true); } catch { /* already closed */ }
-    }
-  }
-  throw lastError;
+      return err;
+    });
+  });
+  const settled = await Promise.all(attempts);
+  const clients = settled.filter((item) => item && typeof item.publish === 'function');
+  if (!clients.length) throw new Error('No live link');
+  return clients;
 }
 
 export async function joinHostedRoom(room) {
   const mqttMod = await import('https://esm.run/mqtt');
-  const client = await connectBroker(mqttConnect(mqttMod));
-  const clientId = client.options?.clientId || `lumen_${Math.random().toString(36).slice(2, 8)}`;
+  const fromId = `lumen_${Math.random().toString(36).slice(2, 10)}`;
+  const clients = await connectBrokers(mqttConnect(mqttMod), fromId);
   const topic = `lumen/kobs/${room}`;
   const handlers = new Set();
   const peerHandlers = new Set();
+  const seen = new Set();
   let online = false;
   let lastOther = 0;
+  let seq = 0;
 
-  await new Promise((resolve, reject) => {
+  const subscriptions = await Promise.allSettled(clients.map((client) => new Promise((resolve, reject) => {
     client.subscribe(topic, (err) => (err ? reject(err) : resolve()));
-  });
+  })));
+  if (!subscriptions.some((result) => result.status === 'fulfilled')) {
+    clients.forEach((client) => {
+      try { client.end(true); } catch { /* already closed */ }
+    });
+    throw new Error('No live link');
+  }
 
-  client.on('message', (_topic, payload) => {
+  const onPacket = (payload) => {
     let msg;
     try {
       const text = typeof payload === 'string' ? payload : new TextDecoder().decode(payload);
@@ -87,18 +98,34 @@ export async function joinHostedRoom(room) {
     } catch {
       return;
     }
-    if (!msg || msg.from === clientId) return;
+    if (!msg || msg.from === fromId) return;
+    if (msg.n != null) {
+      const key = `${msg.from}:${msg.n}`;
+      if (seen.has(key)) return;
+      seen.add(key);
+      if (seen.size > 400) {
+        seen.clear();
+        seen.add(key);
+      }
+    }
     lastOther = Date.now();
     if (!online) {
       online = true;
       peerHandlers.forEach((fn) => fn({ online: true }));
     }
     if (msg.type !== 'hello') handlers.forEach((fn) => fn(msg));
+  };
+
+  clients.forEach((client) => {
+    client.on('error', () => {});
+    client.on('message', (_topic, payload) => onPacket(payload));
   });
 
   const publish = (message) => {
-    if (!client.connected) return;
-    client.publish(topic, JSON.stringify({ ...message, from: clientId }));
+    const body = JSON.stringify({ ...message, from: fromId, n: ++seq });
+    clients.forEach((client) => {
+      if (client.connected) client.publish(topic, body);
+    });
   };
 
   publish({ type: 'hello' });
@@ -113,7 +140,9 @@ export async function joinHostedRoom(room) {
   window.addEventListener('pagehide', () => {
     clearInterval(beat);
     clearInterval(watch);
-    try { client.end(true); } catch { /* closed */ }
+    clients.forEach((client) => {
+      try { client.end(true); } catch { /* closed */ }
+    });
   });
 
   return {
