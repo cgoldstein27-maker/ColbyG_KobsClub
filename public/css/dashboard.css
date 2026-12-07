@@ -320,13 +320,15 @@ select {
   padding: 11px 36px 11px 12px;
 }
 
-.segment { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; padding: 4px; border-radius: 12px; background: #0c1218; border: 1px solid var(--line); }
+.segment { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; padding: 4px; border-radius: 12px; background: #0c1218; border: 1px solid var(--line); }
 .segment button {
   border: 0;
   border-radius: 8px;
-  padding: 8px 4px;
+  padding: 8px 2px;
   background: transparent;
   color: var(--muted);
+  font-size: 12px;
+  line-height: 1.2;
 }
 .segment button[aria-checked="true"] {
   background: rgba(62, 224, 197, 0.16);

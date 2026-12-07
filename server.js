@@ -105,6 +105,9 @@ function attach(wss) {
       if (ws.role === 'desk' && msg.type === 'rezero' && activePhone) {
         send(activePhone, { type: 'rezero' });
       }
+      if (ws.role === 'desk' && msg.type === 'mode' && activePhone) {
+        send(activePhone, { type: 'mode', mode: msg.mode });
+      }
     });
 
     ws.on('close', () => {
@@ -201,12 +204,13 @@ app.get('/api/session', async (_req, res) => {
   });
 });
 
-app.get('/phone', (_req, res) => {
-  res.redirect(302, '/phone/');
-});
-
 app.use('/vendor/three', express.static(path.join(__dirname, 'node_modules', 'three')));
 app.use(express.static(path.join(__dirname, 'public')));
+
+app.get('/phone', (req, res, next) => {
+  if (req.originalUrl.startsWith('/phone/')) return next();
+  res.redirect(302, '/phone/');
+});
 
 const httpServer = http.createServer(app);
 attach(new WebSocketServer({ server: httpServer }));

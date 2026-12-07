@@ -1,17 +1,18 @@
-import { hostedPhoneUrl, isHosted, joinHostedRoom, roomCode } from './channel.js?v=2';
-import { CRAFTS, mountScene } from './scene.js?v=2';
+import { hostedPhoneUrl, isHosted, joinHostedRoom, roomCode } from './channel.js?v=3';
+import { CRAFTS, mountScene } from './scene.js?v=3';
 
 const MODES = [
   { id: 'attitude', name: 'Attitude', copy: 'The craft matches the phone. Tilt rolls and pitches it. A twist yaws.' },
   { id: 'pilot', name: 'Pilot', copy: 'Tilt forward to accelerate. Side tilt banks and turns. A twist adds yaw.' },
   { id: 'hover', name: 'Hover', copy: 'Tilt slides the craft up, down, and sideways. A twist rotates it in place.' },
+  { id: 'freefly', name: 'Free fly', copy: 'Fly through open space. Tilt steers the ship. The phone slider, or W and S, sets speed.' },
 ];
 
 const settings = loadSettings();
 const history = [];
 const stamps = [];
 const keys = new Set();
-const sim = { pitch: 0, roll: 0, yaw: 0 };
+const sim = { pitch: 0, roll: 0, yaw: 0, throttle: 0.42 };
 
 const els = {
   dot: document.getElementById('status-dot'),
@@ -130,6 +131,7 @@ window.addEventListener('keydown', (event) => {
   if (event.code === 'Digit1') setMode('attitude');
   if (event.code === 'Digit2') setMode('pilot');
   if (event.code === 'Digit3') setMode('hover');
+  if (event.code === 'Digit4') setMode('freefly');
 });
 window.addEventListener('keyup', (event) => keys.delete(event.code));
 
@@ -168,6 +170,7 @@ async function startHostedLink() {
     link.onPeer(({ online }) => {
       phoneOnline = online;
       if (!online) phoneStreaming = false;
+      if (online) publishMode();
       paintLink();
     });
     link.onMessage(handleDeskMessage);
@@ -182,10 +185,12 @@ function handleDeskMessage(msg) {
     phoneOnline = Boolean(msg.online);
     if (!phoneOnline) phoneStreaming = false;
     else if (msg.streaming) phoneStreaming = true;
+    if (phoneOnline) publishMode();
     paintLink();
   } else if (msg.type === 'sensors') {
     phoneStreaming = Boolean(msg.active);
     if (!msg.active) phoneStreaming = false;
+    if (msg.active) publishMode();
     paintLink();
   } else if (msg.type === 'telemetry') {
     phoneOnline = true;
@@ -195,6 +200,7 @@ function handleDeskMessage(msg) {
       pitch: Number(msg.pitch) || 0,
       roll: Number(msg.roll) || 0,
       yaw: Number(msg.yaw) || 0,
+      throttle: msg.throttle,
       alpha: msg.alpha,
       beta: msg.beta,
       gamma: msg.gamma,
@@ -244,7 +250,13 @@ function loop(now) {
     sim.pitch = glide(sim.pitch, target.pitch, 0.12);
     sim.roll = glide(sim.roll, target.roll, 0.12);
     sim.yaw = glide(sim.yaw, target.yaw, 0.08);
-    if (Math.hypot(sim.pitch, sim.roll, sim.yaw) > 0.2 || keys.size) {
+    if (settings.mode === 'freefly') {
+      if (keys.has('KeyW')) sim.throttle = Math.min(1, sim.throttle + 0.012);
+      if (keys.has('KeyS')) sim.throttle = Math.max(0, sim.throttle - 0.012);
+      scene.setInput(sim);
+      paintReadouts(sim);
+      pushHistory(sim);
+    } else if (Math.hypot(sim.pitch, sim.roll, sim.yaw) > 0.2 || keys.size) {
       scene.setInput(sim);
       paintReadouts(sim);
       pushHistory(sim);
@@ -313,6 +325,13 @@ function setMode(id) {
   const mode = MODES.find((item) => item.id === id);
   els.modeCopy.textContent = mode ? mode.copy : '';
   saveSettings();
+  publishMode();
+}
+
+function publishMode() {
+  const msg = { type: 'mode', mode: settings.mode };
+  if (socket && socket.readyState === 1) socket.send(JSON.stringify(msg));
+  if (hostedSend) hostedSend(msg);
 }
 
 function resetCraft() {

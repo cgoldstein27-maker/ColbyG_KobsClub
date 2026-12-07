@@ -278,6 +278,34 @@ button:disabled { opacity: 0.4; }
 
 .sim { text-align: center; margin: 14px 8px 0; }
 
+.flight { margin-top: 18px; }
+.flight p {
+  margin: 0 0 10px;
+  text-align: center;
+  color: var(--muted);
+  font-size: 13px;
+}
+.throttle span {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.throttle b {
+  color: var(--text);
+  font-family: var(--mono);
+  font-weight: 500;
+  letter-spacing: 0;
+}
+.throttle input {
+  width: 100%;
+  margin-top: 8px;
+  accent-color: var(--teal);
+  touch-action: none;
+}
+
 footer { padding-top: 12px; }
 .toast {
   text-align: center;

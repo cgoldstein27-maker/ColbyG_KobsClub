@@ -48,6 +48,13 @@
             <div><span>Roll</span><strong id="roll">+0.0°</strong></div>
             <div><span>Yaw</span><strong id="yaw">+0.0°</strong></div>
           </div>
+          <div class="flight" id="flight" hidden>
+            <p>Free fly. Tilt steers the ship. Slide to set speed.</p>
+            <label class="throttle">
+              <span>Speed <b id="throttle-val">42%</b></span>
+              <input id="throttle" type="range" min="0" max="100" value="42" aria-label="Speed" />
+            </label>
+          </div>
           <p class="sim" id="sim" hidden>No motion sensor on this device. Drag the horizon. Arrows tilt. Q and E twist.</p>
         </section>
       </main>
@@ -58,6 +65,6 @@
         <p class="toast" id="toast" hidden>Neutral set</p>
       </footer>
     </div>
-    <script type="module" src="../js/phone.js?v=2"></script>
+    <script type="module" src="../js/phone.js?v=3"></script>
   </body>
 </html>

@@ -1,5 +1,5 @@
-import { isHosted, joinHostedRoom } from './channel.js?v=2';
-import { OneEuro, compensateAxes, screenAngle } from './orient.js?v=2';
+import { isHosted, joinHostedRoom } from './channel.js?v=3';
+import { OneEuro, compensateAxes, screenAngle } from './orient.js?v=3';
 
 const params = new URLSearchParams(location.search);
 const els = {
@@ -19,6 +19,9 @@ const els = {
   calibrate: document.getElementById('calibrate'),
   stop: document.getElementById('stop'),
   toast: document.getElementById('toast'),
+  flight: document.getElementById('flight'),
+  throttle: document.getElementById('throttle'),
+  throttleVal: document.getElementById('throttle-val'),
 };
 
 const filters = {
@@ -47,6 +50,12 @@ let sensorsAttached = false;
 let sensorTimer = 0;
 let lastSend = 0;
 let drag = null;
+let throttle = 0.42;
+
+els.throttle.addEventListener('input', () => {
+  throttle = Number(els.throttle.value) / 100;
+  els.throttleVal.textContent = `${Math.round(throttle * 100)}%`;
+});
 
 buildTape();
 bootLink();
@@ -238,6 +247,7 @@ function frame(now) {
         pitch: round(sample.pitch),
         roll: round(sample.roll),
         yaw: round(sample.yaw),
+        throttle: Math.round(throttle * 100) / 100,
         alpha: sample.alpha,
         beta: sample.beta,
         gamma: sample.gamma,
@@ -356,6 +366,7 @@ async function connectHosted(room) {
     });
     link.onMessage((msg) => {
       if (msg.type === 'rezero' && streaming) calibrate(true);
+      if (msg.type === 'mode') applyFlightMode(msg.mode);
     });
     setStatus(computerOn ? 'live' : 'ready', computerOn ? 'Computer on' : 'Waiting');
   } catch {
@@ -377,6 +388,7 @@ function connectSocket() {
     let msg;
     try { msg = JSON.parse(event.data); } catch { return; }
     if (msg.type === 'rezero' && streaming) calibrate(true);
+    if (msg.type === 'mode') applyFlightMode(msg.mode);
   });
   socket.addEventListener('close', () => {
     if (!streaming) setStatus('offline', 'Offline');
@@ -384,6 +396,10 @@ function connectSocket() {
     retry += 1;
     setTimeout(connectSocket, wait);
   });
+}
+
+function applyFlightMode(mode) {
+  els.flight.hidden = mode !== 'freefly';
 }
 
 function send(msg) {

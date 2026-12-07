@@ -427,6 +427,65 @@ function makeEnvironment(scene) {
   horizon.position.y = 0.03;
   scene.add(horizon);
 
+  const space = new THREE.Group();
+  space.visible = false;
+  const spaceSpan = 78;
+  const spaceCount = 840;
+  const spacePositions = new Float32Array(spaceCount * 3);
+  const spaceColors = new Float32Array(spaceCount * 3);
+  for (let i = 0; i < spaceCount; i += 1) {
+    spacePositions[i * 3] = (Math.random() * 2 - 1) * spaceSpan;
+    spacePositions[i * 3 + 1] = (Math.random() * 2 - 1) * spaceSpan;
+    spacePositions[i * 3 + 2] = (Math.random() * 2 - 1) * spaceSpan;
+    const tint = Math.random();
+    if (tint > 0.93) {
+      spaceColors[i * 3] = 1;
+      spaceColors[i * 3 + 1] = 0.74;
+      spaceColors[i * 3 + 2] = 0.42;
+    } else if (tint > 0.86) {
+      spaceColors[i * 3] = 0.52;
+      spaceColors[i * 3 + 1] = 0.72;
+      spaceColors[i * 3 + 2] = 1;
+    } else {
+      spaceColors[i * 3] = 0.86;
+      spaceColors[i * 3 + 1] = 0.97;
+      spaceColors[i * 3 + 2] = 0.95;
+    }
+  }
+  const spaceGeo = new THREE.BufferGeometry();
+  spaceGeo.setAttribute('position', new THREE.BufferAttribute(spacePositions, 3));
+  spaceGeo.setAttribute('color', new THREE.BufferAttribute(spaceColors, 3));
+  space.add(new THREE.Points(
+    spaceGeo,
+    new THREE.PointsMaterial({
+      map: spriteTexture(),
+      size: 0.7,
+      vertexColors: true,
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      opacity: 0.95,
+    })
+  ));
+  const spaceBodies = [];
+  const bodyColors = [0x6aa8c8, 0xc47a4a, 0x8f7cff];
+  for (let i = 0; i < bodyColors.length; i += 1) {
+    const mesh = new THREE.Mesh(
+      new THREE.SphereGeometry(3.4 + i * 1.5, 28, 20),
+      new THREE.MeshStandardMaterial({
+        color: bodyColors[i],
+        emissive: bodyColors[i],
+        emissiveIntensity: 0.16,
+        roughness: 0.74,
+        metalness: 0.06,
+      })
+    );
+    mesh.position.set((i - 1) * 40, (i - 1) * 16, -34 - i * 16);
+    space.add(mesh);
+    spaceBodies.push(mesh);
+  }
+  scene.add(space);
+
   const shell = new THREE.Mesh(
     new THREE.IcosahedronGeometry(12, 1),
     new THREE.MeshBasicMaterial({
@@ -513,9 +572,14 @@ function makeEnvironment(scene) {
 
   return {
     grid,
+    horizon,
     shell,
     stars,
     floaters,
+    space,
+    spacePositions,
+    spaceSpan,
+    spaceBodies,
   };
 }
 
@@ -616,6 +680,12 @@ export function mountScene(canvas) {
   const accel = new THREE.Vector3();
   const desiredVel = new THREE.Vector3();
   const euler = new THREE.Euler(0, 0, 0, 'YXZ');
+  const attitude = new THREE.Quaternion();
+  const spinEuler = new THREE.Euler(0, 0, 0, 'YXZ');
+  const spin = new THREE.Quaternion();
+  const up = new THREE.Vector3();
+  let attitudeLive = false;
+  let throttle = 0.42;
 
   let craftId = 'vesper';
   let mode = 'attitude';
@@ -677,13 +747,17 @@ export function mountScene(canvas) {
   }
 
   function applyPose(root) {
+    root.position.copy(pos);
+    if (mode === 'freefly' && attitudeLive && performance.now() >= resetUntil) {
+      root.quaternion.copy(attitude);
+      return;
+    }
     euler.set(
       THREE.MathUtils.degToRad(rot.pitch),
       THREE.MathUtils.degToRad(rot.yaw),
       THREE.MathUtils.degToRad(rot.roll),
       'YXZ'
     );
-    root.position.copy(pos);
     root.quaternion.setFromEuler(euler);
   }
 
@@ -712,6 +786,32 @@ export function mountScene(canvas) {
       pos.x = damp(pos.x, HOME.x, 3.2, dt);
       pos.y = damp(pos.y, HOME.y, 3.2, dt);
       pos.z = damp(pos.z, HOME.z, 3.2, dt);
+    } else if (mode === 'freefly') {
+      if (!attitudeLive) {
+        euler.set(
+          THREE.MathUtils.degToRad(rot.pitch),
+          THREE.MathUtils.degToRad(rot.yaw),
+          THREE.MathUtils.degToRad(rot.roll),
+          'YXZ'
+        );
+        attitude.setFromEuler(euler);
+        attitudeLive = true;
+      }
+      const pitch = THREE.MathUtils.clamp(s.p / 28, -1, 1) * sensitivity * authority;
+      const roll = THREE.MathUtils.clamp(s.r / 28, -1, 1) * sensitivity * authority;
+      const yaw = THREE.MathUtils.clamp(s.y / 36, -1, 1) * sensitivity * authority;
+      spinEuler.set(-pitch * 1.25 * dt, (yaw * 0.75 + roll * 0.9) * dt, -roll * 1.55 * dt, 'YXZ');
+      spin.setFromEuler(spinEuler);
+      attitude.multiply(spin).normalize();
+      const speed = THREE.MathUtils.clamp(throttle, 0, 1) * 22 * authority;
+      forward.set(0, 0, 1).applyQuaternion(attitude);
+      desiredVel.copy(forward).multiplyScalar(speed);
+      vel.lerp(desiredVel, 1 - Math.exp(-2.2 * dt));
+      pos.addScaledVector(vel, dt);
+      spinEuler.setFromQuaternion(attitude, 'YXZ');
+      rot.pitch = THREE.MathUtils.radToDeg(spinEuler.x);
+      rot.yaw = THREE.MathUtils.radToDeg(spinEuler.y);
+      rot.roll = THREE.MathUtils.radToDeg(spinEuler.z);
     } else if (mode === 'pilot') {
       const pitch = THREE.MathUtils.clamp(s.p / 32, -1, 1) * sensitivity * authority;
       const roll = THREE.MathUtils.clamp(s.r / 32, -1, 1) * sensitivity * authority;
@@ -761,12 +861,13 @@ export function mountScene(canvas) {
     }
 
     applyPose(root);
-    if (!resetting && vel.length() < 0.35) {
+    if (!resetting && mode !== 'freefly' && vel.length() < 0.35) {
       root.position.y += Math.sin(time * 1.35) * 0.045;
     }
     const speed = vel.length();
-    root.userData.tick?.(time, mode === 'pilot' ? Math.min(1, speed / 5) : 0.22);
-    pushTrail(root.position, mode !== 'attitude' && speed > 0.2);
+    const thrust = mode === 'freefly' ? throttle * authority : mode === 'pilot' ? Math.min(1, speed / 5) : 0.22;
+    root.userData.tick?.(time, thrust);
+    pushTrail(root.position, (mode === 'pilot' || mode === 'hover' || mode === 'freefly') && speed > 0.2);
 
     shadow.position.x = root.position.x;
     shadow.position.z = root.position.z;
@@ -775,7 +876,12 @@ export function mountScene(canvas) {
     const spread = 1 + height * 0.35;
     shadow.scale.set(spread, spread, 1);
 
-    if (mode === 'pilot') {
+    if (mode === 'freefly' && attitudeLive && !resetting) {
+      forward.set(0, 0, 1).applyQuaternion(attitude);
+      up.set(0, 1, 0).applyQuaternion(attitude);
+      desiredCam.copy(root.position).addScaledVector(forward, -10.5).addScaledVector(up, 2.6);
+      look.copy(root.position).addScaledVector(forward, 16);
+    } else if (mode === 'pilot') {
       forward.set(0, 0, 1).applyQuaternion(root.quaternion);
       desiredCam.copy(root.position).addScaledVector(forward, -7.6);
       desiredCam.y += 2.15;
@@ -801,6 +907,7 @@ export function mountScene(canvas) {
     env.shell.rotation.y = time * 0.03;
     env.shell.rotation.x = Math.sin(time * 0.08) * 0.08;
     env.stars.rotation.y = time * 0.008;
+    if (mode === 'freefly') wrapSpace();
     env.floaters.forEach((item) => {
       if (item.beam) {
         item.mesh.material.opacity = 0.04 + Math.sin(time * 0.8 + item.phase) * 0.03;
@@ -818,6 +925,78 @@ export function mountScene(canvas) {
     updateMotion(dt, time);
     composer.render();
     requestAnimationFrame(animate);
+  }
+
+  function captureAttitude() {
+    spinEuler.setFromQuaternion(attitude, 'YXZ');
+    rot.pitch = THREE.MathUtils.radToDeg(spinEuler.x);
+    rot.yaw = THREE.MathUtils.radToDeg(spinEuler.y);
+    rot.roll = THREE.MathUtils.radToDeg(spinEuler.z);
+  }
+
+  function parkAtHome() {
+    pos.copy(HOME);
+    vel.set(0, 0, 0);
+    camera.position.set(4.55, HOME.y + 1.05, 6.55);
+    lookSmoothed.copy(HOME);
+  }
+
+  function dressWorld() {
+    const space = mode === 'freefly';
+    env.grid.visible = !space;
+    env.horizon.visible = !space;
+    env.shell.visible = !space;
+    env.stars.visible = !space;
+    shadow.visible = !space;
+    env.floaters.forEach((item) => {
+      item.mesh.visible = !space;
+    });
+    env.space.visible = space;
+    scene.fog.density = space ? 0.008 : 0.038;
+    camera.far = space ? 280 : 80;
+    camera.updateProjectionMatrix();
+  }
+
+  function wrapAxis(value, origin, span) {
+    const size = span * 2;
+    let delta = value - origin;
+    delta = ((delta + span) % size + size) % size - span;
+    return origin + delta;
+  }
+
+  function wrapSpace() {
+    const span = env.spaceSpan;
+    const arr = env.spacePositions;
+    for (let i = 0; i < arr.length; i += 3) {
+      let x = wrapAxis(arr[i], pos.x, span);
+      let y = wrapAxis(arr[i + 1], pos.y, span);
+      let z = wrapAxis(arr[i + 2], pos.z, span);
+      const dx = x - pos.x;
+      const dy = y - pos.y;
+      const dz = z - pos.z;
+      if (dx * dx + dy * dy + dz * dz < 144) {
+        x = pos.x + (Math.random() * 2 - 1) * span;
+        y = pos.y + (Math.random() * 2 - 1) * span;
+        z = pos.z + (Math.random() * 2 - 1) * span;
+      }
+      arr[i] = x;
+      arr[i + 1] = y;
+      arr[i + 2] = z;
+    }
+    env.space.children[0].geometry.attributes.position.needsUpdate = true;
+    env.spaceBodies.forEach((body) => {
+      body.position.set(
+        wrapAxis(body.position.x, pos.x, span),
+        wrapAxis(body.position.y, pos.y, span),
+        wrapAxis(body.position.z, pos.z, span)
+      );
+      right.copy(body.position).sub(pos);
+      if (right.lengthSq() < 324) {
+        if (right.lengthSq() < 1e-4) right.set(1, 0, 0);
+        right.setLength(28);
+        body.position.copy(pos).add(right);
+      }
+    });
   }
 
   function resize() {
@@ -846,10 +1025,25 @@ export function mountScene(canvas) {
       stick.pitch = Number(next.pitch) || 0;
       stick.roll = Number(next.roll) || 0;
       stick.yaw = Number(next.yaw) || 0;
+      if (next.throttle != null && next.throttle !== '') {
+        const nextThrottle = Number(next.throttle);
+        if (Number.isFinite(nextThrottle)) throttle = THREE.MathUtils.clamp(nextThrottle, 0, 1);
+      }
       lastInput = performance.now() / 1000;
     },
     setMode(next) {
-      if (next === 'attitude' || next === 'pilot' || next === 'hover') mode = next;
+      if (next !== 'attitude' && next !== 'pilot' && next !== 'hover' && next !== 'freefly') return;
+      const entering = next === 'freefly' && mode !== 'freefly';
+      const leaving = mode === 'freefly' && next !== 'freefly';
+      if (leaving && attitudeLive) captureAttitude();
+      mode = next;
+      if (entering) attitudeLive = false;
+      if (leaving) {
+        attitudeLive = false;
+        if (pos.distanceTo(HOME) > 24) parkAtHome();
+        resetUntil = performance.now() + 1100;
+      }
+      dressWorld();
     },
     setCraft(id) {
       if (!crafts[id] || id === craftId) return;
@@ -878,7 +1072,10 @@ export function mountScene(canvas) {
       invert.yaw = Boolean(next.yaw);
     },
     reset() {
+      if (mode === 'freefly' && attitudeLive) captureAttitude();
+      attitudeLive = false;
       vel.set(0, 0, 0);
+      if (pos.distanceTo(HOME) > 24) parkAtHome();
       resetUntil = performance.now() + 900;
     },
     getHud() {
