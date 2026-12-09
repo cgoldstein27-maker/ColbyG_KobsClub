@@ -1,11 +1,11 @@
 import { hostedPhoneUrl, isHosted, joinHostedRoom, roomCode } from './channel.js?v=3';
-import { CRAFTS, mountScene } from './scene.js?v=9';
+import { CRAFTS, mountScene } from './scene.js?v=10';
 
 const MODES = [
   { id: 'attitude', name: 'Attitude', copy: 'The craft matches the phone. Tilt rolls and pitches it. A twist yaws.' },
   { id: 'pilot', name: 'Pilot', copy: 'Tilt forward to accelerate. Side tilt banks and turns. A twist adds yaw.' },
   { id: 'hover', name: 'Hover', copy: 'Tilt slides the craft up, down, and sideways. A twist rotates it in place.' },
-  { id: 'freefly', name: 'Free fly', copy: 'The ship matches the phone. Lean forward to dive, lean left to turn left. The slider sets speed.' },
+  { id: 'freefly', name: 'Free fly', copy: 'Fly through open space. Tilt steers the ship. The phone slider, or W and S, sets speed.' },
 ];
 
 const settings = loadSettings();
