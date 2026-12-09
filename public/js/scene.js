@@ -22,6 +22,11 @@ function deadzone(v, zone) {
   return v - Math.sign(v) * zone;
 }
 
+function soften(v) {
+  const a = Math.min(1, Math.abs(v));
+  return Math.sign(v) * a * a;
+}
+
 function radialTexture() {
   const c = document.createElement('canvas');
   c.width = c.height = 128;
@@ -1053,6 +1058,7 @@ export function mountScene(canvas) {
   const up = new THREE.Vector3();
   let attitudeLive = false;
   let throttle = 0.42;
+  const flyCmd = { pitch: 0, roll: 0, yaw: 0 };
 
   let craftId = 'vesper';
   let mode = 'attitude';
@@ -1138,6 +1144,9 @@ export function mountScene(canvas) {
     const root = active();
 
     if (resetting) {
+      flyCmd.pitch = 0;
+      flyCmd.roll = 0;
+      flyCmd.yaw = 0;
       rot.pitch = damp(rot.pitch, 0, 7, dt);
       rot.roll = damp(rot.roll, 0, 7, dt);
       rot.yaw = damp(rot.yaw, 0, 7, dt);
@@ -1164,10 +1173,19 @@ export function mountScene(canvas) {
         attitude.setFromEuler(euler);
         attitudeLive = true;
       }
-      const pitch = THREE.MathUtils.clamp(s.p / 28, -1, 1) * sensitivity * authority;
-      const roll = THREE.MathUtils.clamp(s.r / 28, -1, 1) * sensitivity * authority;
-      const yaw = THREE.MathUtils.clamp(s.y / 36, -1, 1) * sensitivity * authority;
-      spinEuler.set(-pitch * 1.25 * dt, (yaw * 0.75 + roll * 0.9) * dt, -roll * 1.55 * dt, 'YXZ');
+      const pitch = soften(THREE.MathUtils.clamp(deadzone(s.p, 2.8) / 46, -1, 1)) * sensitivity * authority;
+      const roll = soften(THREE.MathUtils.clamp(deadzone(s.r, 2.8) / 46, -1, 1)) * sensitivity * authority;
+      const yaw = soften(THREE.MathUtils.clamp(deadzone(s.y, 2.8) / 54, -1, 1)) * sensitivity * authority;
+      const follow = 1 - Math.exp(-dt * (5.2 - smoothing * 3.2));
+      flyCmd.pitch += (pitch - flyCmd.pitch) * follow;
+      flyCmd.roll += (roll - flyCmd.roll) * follow;
+      flyCmd.yaw += (yaw - flyCmd.yaw) * follow;
+      spinEuler.set(
+        -flyCmd.pitch * 0.62 * dt,
+        (flyCmd.yaw * 0.28 + flyCmd.roll * 0.46) * dt,
+        -flyCmd.roll * 0.72 * dt,
+        'YXZ'
+      );
       spin.setFromEuler(spinEuler);
       attitude.multiply(spin).normalize();
       const speed = THREE.MathUtils.clamp(throttle, 0, 1) * 22 * authority;
@@ -1176,9 +1194,24 @@ export function mountScene(canvas) {
       vel.lerp(desiredVel, 1 - Math.exp(-2.2 * dt));
       pos.addScaledVector(vel, dt);
       spinEuler.setFromQuaternion(attitude, 'YXZ');
-      rot.pitch = THREE.MathUtils.radToDeg(spinEuler.x);
-      rot.yaw = THREE.MathUtils.radToDeg(spinEuler.y);
-      rot.roll = THREE.MathUtils.radToDeg(spinEuler.z);
+      let pitchDeg = THREE.MathUtils.radToDeg(spinEuler.x);
+      let yawDeg = THREE.MathUtils.radToDeg(spinEuler.y);
+      let rollDeg = THREE.MathUtils.radToDeg(spinEuler.z);
+      const calm = 1 - THREE.MathUtils.smoothstep(Math.hypot(flyCmd.pitch, flyCmd.roll, flyCmd.yaw), 0.05, 0.22);
+      if (calm > 0) {
+        pitchDeg = damp(pitchDeg, 0, 1.15 * calm, dt);
+        rollDeg = damp(rollDeg, 0, 1.45 * calm, dt);
+        euler.set(
+          THREE.MathUtils.degToRad(pitchDeg),
+          THREE.MathUtils.degToRad(yawDeg),
+          THREE.MathUtils.degToRad(rollDeg),
+          'YXZ'
+        );
+        attitude.setFromEuler(euler);
+      }
+      rot.pitch = pitchDeg;
+      rot.yaw = yawDeg;
+      rot.roll = rollDeg;
     } else if (mode === 'pilot') {
       const pitch = THREE.MathUtils.clamp(s.p / 32, -1, 1) * sensitivity * authority;
       const roll = THREE.MathUtils.clamp(s.r / 32, -1, 1) * sensitivity * authority;
@@ -1418,7 +1451,12 @@ export function mountScene(canvas) {
       const leaving = mode === 'freefly' && next !== 'freefly';
       if (leaving && attitudeLive) captureAttitude();
       mode = next;
-      if (entering) attitudeLive = false;
+      if (entering) {
+        attitudeLive = false;
+        flyCmd.pitch = 0;
+        flyCmd.roll = 0;
+        flyCmd.yaw = 0;
+      }
       if (leaving) {
         attitudeLive = false;
         if (pos.distanceTo(HOME) > 24) parkAtHome();
