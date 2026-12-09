@@ -1155,7 +1155,7 @@ export function mountScene(canvas) {
       pos.z = damp(pos.z, HOME.z, 3.2, dt);
     } else if (mode === 'freefly') {
       const targetPitch = THREE.MathUtils.clamp(-s.p * sensitivity, -68, 68) * authority;
-      const targetRoll = THREE.MathUtils.clamp(-s.r * sensitivity, -68, 68) * authority;
+      const targetRoll = THREE.MathUtils.clamp(s.r * sensitivity, -68, 68) * authority;
       const yawStick = THREE.MathUtils.clamp(s.y / 40, -1, 1) * sensitivity * authority;
       rot.pitch = damp(rot.pitch, targetPitch, k, dt);
       rot.roll = damp(rot.roll, targetRoll, k, dt);
