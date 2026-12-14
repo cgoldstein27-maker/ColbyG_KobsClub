@@ -1,29 +1,23 @@
 # LUMEN motion control
 
-Use a phone as a wireless motion controller for a 3D craft on the computer. The computer is the cockpit. The phone is the stick. Tilt it, and the ship follows.
+Fly a 3D ship on your computer by tilting your phone. Both pages run in the browser, so there is nothing to install.
 
-**Live app:** https://cgoldstein27-maker.github.io/ColbyG_KobsClub/
+**App:** https://cgoldstein27-maker.github.io/ColbyG_KobsClub/
 
-**What this site does:** https://cgoldstein27-maker.github.io/ColbyG_KobsClub/about.html
+**About:** https://cgoldstein27-maker.github.io/ColbyG_KobsClub/about.html
 
-Open the app on the computer. Scan the code on the dashboard with your phone, tap Connect, and tilt the phone.
+Open the app on a computer, scan the code with your phone, and tap Connect. Allow motion if the phone asks. Then tilt.
 
-1. Open the dashboard on a computer. It shows the craft, the connection, and live pitch, roll, and yaw.
-2. Scan the code and tap Connect so the phone can share its motion.
-3. Lean to dive, bank, and turn. Level the phone and the ship settles.
+- **Attitude** — the ship copies the phone and stays on the pad.
+- **Pilot** — fly around, but stay inside the area.
+- **Hover** — slide up, down, and sideways.
+- **Free fly** — leave the pad and fly through space. The phone has a speed slider.
 
-Control modes:
-
-- **Attitude** matches the phone and stays on the pad.
-- **Pilot** banks and flies inside the arena.
-- **Hover** slides up, down, and sideways.
-- **Free fly** leaves the pad and flies through space. A slider sets speed.
-
-To run it on this machine instead:
+To run it on this machine:
 
 ```bash
 npm install
 npm start
 ```
 
-Then open http://localhost:3000. The one-page explanation is at http://localhost:3000/about.html.
+Then open http://localhost:3000. The about page is http://localhost:3000/about.html.
