@@ -108,6 +108,17 @@ button { cursor: pointer; }
   text-transform: uppercase;
 }
 
+.nav-about {
+  font-family: var(--mono);
+  font-size: 12px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--muted);
+  text-decoration: none;
+}
+
+.nav-about:hover { color: var(--teal); }
+
 .dot {
   width: 8px;
   height: 8px;
