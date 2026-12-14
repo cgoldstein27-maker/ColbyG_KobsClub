@@ -1,17 +1,21 @@
 # LUMEN motion control
 
-Fly a 3D ship on your computer by tilting your phone. Both pages run in the browser, so there is nothing to install.
+You fly a ship on your computer by tipping your phone. You do not download an app. It all happens on the website.
 
 **App:** https://cgoldstein27-maker.github.io/ColbyG_KobsClub/
 
 **About:** https://cgoldstein27-maker.github.io/ColbyG_KobsClub/about.html
 
-Open the app on a computer, scan the code with your phone, and tap Connect. Allow motion if the phone asks. Then tilt.
+Open the website on a computer. Point your phone camera at the square code, then tap Connect. If your phone asks to follow how you move it, tap Allow.
 
-- **Attitude** — the ship copies the phone and stays on the pad.
-- **Pilot** — fly around, but stay inside the area.
-- **Hover** — slide up, down, and sideways.
-- **Free fly** — leave the pad and fly through space. The phone has a speed slider.
+Tip the phone forward and the ship goes down. Tip it left and the ship turns left. Hold the phone flat to straighten out.
+
+The buttons on the right change how it flies:
+
+- **Attitude** — the ship matches your phone, but it stays where it started.
+- **Pilot** — you can fly around a little, but you cannot go far.
+- **Hover** — tip the phone to move up, down, or to the side.
+- **Free fly** — you fly off into space. The bar on your phone makes you faster or slower.
 
 To run it on this machine:
 
